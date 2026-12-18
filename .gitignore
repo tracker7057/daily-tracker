@@ -1,0 +1,14 @@
+# Backups and personal data never go to GitHub
+*.json
+backup*
+*.bak
+*.csv
+*.log
+notes/
+private/
+test-data/
+
+# System files
+.DS_Store
+Thumbs.db
+desktop.ini
