@@ -3,7 +3,7 @@
    newest version is downloaded, so a new program.js shows up the next time
    you open the app. */
 
-const CACHE = "tracker-v1";
+const CACHE = "tracker-v2";
 const FILES = [
   "./",
   "index.html",
@@ -20,7 +20,7 @@ const FILES = [
 ];
 
 self.addEventListener("install", e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", e => {

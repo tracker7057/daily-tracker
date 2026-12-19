@@ -47,8 +47,9 @@ function trainingWeekFor(date) {
 }
 
 function isNoClass(date) {
-  const wd = weekday(date);
-  return wd === 0 || wd === 6 || Store.settings.noClassDates.includes(date);
+  const wd = weekday(date), s = Store.settings;
+  if (wd === 0 || wd === 6 || s.noClassDates.includes(date)) return true;
+  return s.classTime === "mazal" || (!!s.classFrom && date < s.classFrom); // class has not started yet
 }
 function templateKey(date) {
   if (isNoClass(date)) return "C";
@@ -56,14 +57,35 @@ function templateKey(date) {
 }
 function isTestDay(date) { return PROGRAM.monthlyTests.some(t => t.day === date); }
 
-/* ================= Prayer times (adhan, offline) ================= */
+/* ================= Prayer times =================
+   1. The fixed times typed in Settings come first.
+   2. A prayer without a fixed time uses the adhan library (if a city is set). */
+// Fixed times for a date. Past days keep the times they had (saved in day.times).
+function fixedTimes(date) {
+  const day = Store.peekDay(date);
+  return (date < todayStr() && day.times) || Store.settings.prayers;
+}
+// Copies the fixed times into today's record, so later changes do not touch past days
+function snapshotTimes() {
+  const t = Store.data.days[todayStr()];
+  if (t) t.times = JSON.parse(JSON.stringify(Store.settings.prayers));
+}
+function iqamaTime(date, p) { return (fixedTimes(date)[p] || {}).iqama || null; }
+// Returns { fajr: "HH:MM" or null, dhuhr, asr, maghrib, isha }, or null if all are unknown
+function prayerTimes(date) {
+  const fixed = fixedTimes(date), calc = computedTimes(date) || {}, out = {};
+  Object.keys(PROGRAM.prayerNames).forEach(p => { out[p] = (fixed[p] || {}).adhan || calc[p] || null; });
+  return Object.values(out).some(Boolean) ? out : null;
+}
+function hasAllTimes(date) { const pt = prayerTimes(date); return !!pt && Object.values(pt).every(Boolean); }
+
 const _ptCache = {};
 function hasCity() {
   const s = Store.settings;
   return num(s.lat) != null && num(s.lng) != null && s.lat !== "" && s.lng !== "";
 }
-// Returns { fajr: "HH:MM", dhuhr, asr, maghrib, isha } or null
-function prayerTimes(date) {
+// Calculated times: { fajr: "HH:MM", dhuhr, asr, maghrib, isha } or null
+function computedTimes(date) {
   if (!hasCity()) return null;
   const s = Store.settings;
   const key = date + "|" + s.lat + "|" + s.lng + "|" + s.tz + "|" + s.method;
@@ -98,7 +120,7 @@ function buildDay(date) {
   const wd = weekday(date);
   const isFriday = wd === 5;
   const times = prayerTimes(date);
-  const classStart = (s.classTimes[s.classTime] || PROGRAM.defaults.classTimes[s.classTime]).start;
+  const classStart = (s.classTimes[s.classTime] || PROGRAM.defaults.classTimes[s.classTime] || {}).start;
   let items = PROGRAM.templates[templateKey(date)].map(x => Object.assign({}, x));
 
   // Friday: "Wqt 7orr" becomes "Review dyal s-simana"
@@ -108,9 +130,12 @@ function buildDay(date) {
     if (it.type === "prayer") {
       it.label = (isFriday && it.prayer === "dhuhr") ? PROGRAM.fridayExtras.dhuhrLabel : PROGRAM.prayerNames[it.prayer];
       it.time = times ? times[it.prayer] : null;
+      const iq = iqamaTime(date, it.prayer);
+      it.note = iq ? "I9ama " + iq : (it.time ? PROGRAM.prayerNote : PROGRAM.noCityText);
     } else if (it.classStart) it.time = classStart;
     else if (it.walkToClass) it.time = fromMin(toMin(classStart) - PROGRAM.defaults.walkToClassMin);
     else it.time = it.t;
+    if ((wd === 0 || wd === 6) && it.noteWeekend) it.note = it.noteWeekend;
 
     if (it.type === "session") {
       const sid = sessionIdFor(date);
@@ -125,7 +150,12 @@ function buildDay(date) {
   let last = 0;
   items.forEach((it, i) => { it.order = i; it.sortKey = it.time ? toMin(it.time) : last + 0.01; last = it.sortKey; });
 
-  if (isFriday) PROGRAM.fridayExtras.add.forEach(x => items.push(Object.assign({}, x, { time: x.t, sortKey: toMin(x.t), order: 99 })));
+  if (isFriday) PROGRAM.fridayExtras.add.forEach(x => {
+    // "before": 5 minutes before another item
+    const ref = x.before && items.find(i => i.id === x.before);
+    const time = ref ? fromMin(toMin(ref.time) - 5) : x.t;
+    items.push(Object.assign({}, x, { time, sortKey: toMin(time), order: 99 }));
+  });
 
   items.sort((a, b) => a.sortKey - b.sortKey || a.order - b.order);
   return items;
@@ -137,7 +167,7 @@ function wakeOnTime(date) {
   const day = Store.peekDay(date);
   if (!day.wakeAt) return null;
   const pt = prayerTimes(date);
-  if (!pt) return null;
+  if (!pt || !pt.fajr) return null;
   return toMin(day.wakeAt) < toMin(pt.fajr);
 }
 function sleepHours(day) {
@@ -175,6 +205,82 @@ function itemDone(it, date) {
     case "review": { const r = (day.friday || {}).reflection || {}; return !!(r.good || r.bad || r.why || r.change); }
   }
   return null;
+}
+
+/* ================= Tracking: when, how well, how focused =================
+   Saved in day.track[itemId] = {
+     when: "ontime" | "late" | "no",  at: "HH:MM" (real start if "late"),
+     quality: 1-10, focus: 1-10, why: reason button, reason: free text,
+     plan: planned time, task: short name }  (plan and task are saved by the app) */
+function isTracked(it) { return ["check", "school", "quran", "book", "minutes", "session"].includes(it.type); }
+function isFocusItem(it) { return !!it.focus || PROGRAM.tracking.focusTypes.includes(it.type); }
+function taskName(it) { return PROGRAM.tracking.names[it.type] || it.short || it.label; }
+function isLowFocus(x) { const f = num(x && x.focus); return f != null && f <= PROGRAM.tracking.lowFocus; }
+function oneLine(s) { return String(s || "").replace(/\s+/g, " ").trim(); }
+
+// The part of the day (index in PROGRAM.tracking.periods) of a time "HH:MM"
+function periodIndex(time) {
+  let m = toMin(time);
+  const list = PROGRAM.tracking.periods;
+  if (m < toMin(list[0].from)) m += 1440; // after midnight = still the night before
+  let idx = 0;
+  list.forEach((p, i) => { if (m >= toMin(p.from)) idx = i; });
+  return idx;
+}
+
+// All tracking numbers for a list of dates
+function trackStats(dates) {
+  const rows = [];
+  dates.forEach(d => {
+    const tr = Store.peekDay(d).track || {};
+    Object.keys(tr).forEach(id => {
+      const x = tr[id];
+      // Real start time. Unknown if "late" but no time was typed.
+      const start = x.when === "late" ? (x.at || null) : x.plan;
+      rows.push(Object.assign({}, x, { date: d, id, start, focus: num(x.focus), quality: num(x.quality) }));
+    });
+  });
+  const did = rows.filter(r => r.when !== "no");
+  const rated = did.filter(r => r.focus != null);
+  const group = (key, label) => {
+    const list = rated.filter(key);
+    return { label, n: list.length, avg: avg(list.map(r => r.focus)) };
+  };
+  const late = rows.filter(r => r.when === "late");
+  // Minutes between the planned and the real time
+  const gaps = late.filter(r => r.at && r.plan).map(r => {
+    let g = Math.abs(toMin(r.at) - toMin(r.plan));
+    return g > 720 ? 1440 - g : g;
+  });
+  const low = rated.filter(isLowFocus);
+  const reasons = {};
+  low.forEach(r => { if (r.why) reasons[r.why] = (reasons[r.why] || 0) + 1; });
+  return {
+    n: rated.length,
+    focusAvg: avg(rated.map(r => r.focus)),
+    qualityAvg: avg(did.map(r => r.quality)),
+    periods: PROGRAM.tracking.periods.map((p, i) => group(r => r.start && periodIndex(r.start) === i, p.label)),
+    tasks: [...new Set(rated.map(r => r.task))].map(t => group(r => r.task === t, t)).sort((a, b) => b.avg - a.avg),
+    reasons: Object.keys(reasons).map(k => ({ why: k, n: reasons[k] })).sort((a, b) => b.n - a.n),
+    low: low.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : String(a.plan).localeCompare(String(b.plan))),
+    onTime: rows.filter(r => r.when === "ontime").length,
+    late: late.length,
+    lateAvg: avg(gaps),
+    no: rows.filter(r => r.when === "no").length
+  };
+}
+
+// Project blocks of a list of dates, with what was done and not done
+function workRows(dates) {
+  const rows = [];
+  dates.forEach(d => {
+    const day = Store.peekDay(d);
+    buildDay(d).filter(it => it.type === "minutes").forEach(it => {
+      const w = (day.work || {})[it.id] || {}, min = num((day.minutes || {})[it.id]) || 0;
+      if (min || oneLine(w.done) || oneLine(w.not)) rows.push({ date: d, time: it.time, min, done: oneLine(w.done), not: oneLine(w.not) });
+    });
+  });
+  return rows;
 }
 
 /* ================= Training helpers ================= */
@@ -353,7 +459,28 @@ function buildReport(start) {
   ];
   st.ideas.forEach(x => lines.push("- " + shortDate(x.date) + ": " + x.idea.replace(/\s+/g, " ")));
   lines.push("Reflection: Mzyan: " + (r.good || "-") + " | Ma mchach: " + (r.bad || "-") + " | 3lach: " + (r.why || "-") + " | Ghadi nbeddel: " + (r.change || "-"));
-  return lines.join("\n");
+  return lines.concat(trackLines(st.dates), workLines(st.dates)).join("\n");
+}
+
+// Report part: focus
+function trackLines(dates) {
+  const t = trackStats(dates);
+  const list = a => a.filter(x => x.n).map(x => x.label + ": " + show(x.avg, 1) + "/10 (" + x.n + ")").join(" | ") || "-";
+  const lines = ["", "TARKIZ",
+    "Tarkiz moyen: " + show(t.focusAvg, 1) + "/10 | It9an moyen: " + show(t.qualityAvg, 1) + "/10",
+    "F l-we9t: " + t.onTime + " | f we9t akhor: " + t.late + (t.lateAvg == null ? "" : " (far9 moyen " + Math.round(t.lateAvg) + " d)") + " | ma dertch: " + t.no,
+    "7sab l-we9t: " + list(t.periods),
+    "7sab l-mouhimma: " + list(t.tasks),
+    "Asbab: " + (t.reasons.map(x => x.why + " x" + x.n).join(", ") || "-")];
+  t.low.forEach(r => lines.push("- " + shortDate(r.date) + " " + r.task + " " + (r.start || "?") + " (" + r.focus + "/10): " +
+    ([r.why, oneLine(r.reason)].filter(Boolean).join(", ") || "-")));
+  return lines;
+}
+// Report part: project work
+function workLines(dates) {
+  const rows = workRows(dates);
+  return ["", "RAPPORT KHEDMA" + (rows.length ? "" : ": -")].concat(rows.map(r =>
+    "- " + shortDate(r.date) + " " + r.time + " (" + r.min + " d) Dert: " + (r.done || "-") + " | Ma dertch: " + (r.not || "-")));
 }
 
 /* ================= Monthly tests ================= */

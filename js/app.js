@@ -63,7 +63,14 @@ function setBound(bind, value) {
     const w = trainingWeekFor(r.date);
     setPath(r.obj, "training.week", w);
   }
+  // Tracking data remembers the planned time and the task name
+  const tm = r.date && r.path.match(/^track\.(\w+)\./);
+  if (tm) {
+    const it = buildDay(r.date).find(x => x.id === tm[1]);
+    if (it) { setPath(r.obj, "track." + it.id + ".plan", it.time); setPath(r.obj, "track." + it.id + ".task", taskName(it)); }
+  }
   setPath(r.obj, r.path, value);
+  snapshotTimes();
   Store.save();
 }
 
@@ -86,9 +93,9 @@ function tog(bind, label, cls) {
   return `<button class="tog ${on ? "on" : ""} ${cls || ""}" data-action="tog" data-bind="${esc(bind)}" aria-pressed="${on}"><span class="box">${on ? "✓" : ""}</span>${label ? `<span>${esc(label)}</span>` : ""}</button>`;
 }
 // A row of choice buttons (sets one value)
-function choices(bind, list) {
+function choices(bind, list, cls) {
   const cur = getBound(bind);
-  return `<div class="choices">` + list.map(([v, label]) =>
+  return `<div class="choices ${cls || ""}">` + list.map(([v, label]) =>
     `<button class="choice ${String(cur) === String(v) ? "on" : ""}" data-action="setv" data-bind="${esc(bind)}" data-v="${esc(v)}">${esc(label)}</button>`).join("") + `</div>`;
 }
 function stepper(bind, step) {
@@ -123,13 +130,20 @@ function lineChart(points, unit) {
 const DERIVED = {
   wakeInfo(date) {
     const day = Store.peekDay(date), pt = prayerTimes(date), ok = wakeOnTime(date), h = sleepHours(day);
-    let s = pt ? "Fajr: " + pt.fajr : PROGRAM.noCityText;
+    let s = pt && pt.fajr ? "Fajr: " + pt.fajr : PROGRAM.noCityText;
     if (ok === true) s += " · Fe9t qbel l-fajr ✓";
     if (ok === false) s += " · Ma fe9tich qbel l-fajr ✗";
     if (h != null) s += " · N3est " + round1(h) + " h";
     return s;
   },
   reasonNeed(date) { return needsReason(date) ? "Khassek tkteb s-sabab bach n-nhar ysdd." : ""; },
+  // Reminder: the task was done but its number (minutes or pages) is still empty
+  needCount(arg) {
+    const [date, id] = arg.split("|");
+    const it = buildDay(date).find(x => x.id === id);
+    const when = ((Store.peekDay(date).track || {})[id] || {}).when;
+    return it && (when === "ontime" || when === "late") && !itemDone(it, date) ? "Kteb l-3adad lfo9 bach yt7seb." : "";
+  },
   projTotal(date) { return "Total dyal lyoum: " + projectMinutes(Store.peekDay(date)) + " d"; },
   reactAvg(date) { const a = reactionAvg(Store.peekDay(date)); return "Moyenne: " + (a == null ? "-" : a + " ms"); },
   techTotal(date) { const t = techTotal(Store.peekDay(date)); return "Total: " + (t == null ? "-" : t) + "/10"; },
@@ -157,6 +171,11 @@ function weekText(date) {
   if (tw !== calendarTraining(date)) s += " · Tadrib S" + tw;
   return s;
 }
+// " · 8/10" after a value when the focus was rated
+function focusText(it, date) {
+  const f = num(((Store.peekDay(date).track || {})[it.id] || {}).focus);
+  return f == null ? "" : " · " + f + "/10";
+}
 function itemStatus(it, date) {
   const day = Store.peekDay(date);
   const b = p => "d|" + date + "|" + p;
@@ -171,10 +190,10 @@ function itemStatus(it, date) {
       if (!p || !p.done) return "";
       return "✓" + (p.onTime ? " wqt" : "") + (p.jamaa ? " · J" : "");
     }
-    case "quran": { const v = num((day.counts || {}).quran); return v ? v + " sf7a" : ""; }
-    case "book": { const v = num((day.counts || {})[it.id]); return v ? v + " sf7a" : ""; }
+    case "quran": { const v = num((day.counts || {}).quran); return v ? v + " sf7a" + focusText(it, date) : ""; }
+    case "book": { const v = num((day.counts || {})[it.id]); return v ? v + " sf7a" + focusText(it, date) : ""; }
     case "check": case "school": return tog(b("checks." + it.id), it.type === "school" ? "7dert" : "", "small");
-    case "minutes": { const v = num((day.minutes || {})[it.id]); return v ? v + "/" + it.planned + " d" : ""; }
+    case "minutes": { const v = num((day.minutes || {})[it.id]); return v ? v + "/" + it.planned + " d" + focusText(it, date) : ""; }
     case "session": { const m = (day.training || {}).mode; return m === "full" ? "Kamla" : m === "mini" ? "Sghira" : m === "none" ? "Ma dertch" : ""; }
     case "tests": return testsDoneOn(date) ? "✓" : "";
     case "log": { const m = num((day.log || {}).mood); return m != null ? "Mood " + m : ""; }
@@ -189,7 +208,7 @@ function renderLyoum() {
   const counted = items.map(it => itemDone(it, date)).filter(v => v != null);
   const done = counted.filter(Boolean).length;
   const pct = counted.length ? Math.round(done / counted.length * 100) : 0;
-  const city = hasCity();
+  const hasTimes = hasAllTimes(date);
   let h = `<div class="dayhead">
     <button class="icon-btn" data-action="prevDay" aria-label="Nhar li fat">‹</button>
     <div class="daytitle"><div class="date">${esc(longDate(date))}</div>
@@ -202,12 +221,12 @@ function renderLyoum() {
     h += `<div class="notice">Lyoum l-jem3a: dir Export dyal backup. <button class="btn small" data-action="export">Export</button></div>`;
   }
   if (needsReason(date)) h += `<div class="notice danger">Ma fe9tich qbel l-fajr: kteb s-sabab bach n-nhar ysdd. <button class="btn small" data-action="open" data-id="wake">Kteb</button></div>`;
-  if (!city) h += `<div class="notice">${esc(PROGRAM.noCityText)} <button class="btn small" data-action="settings">Settings</button></div>`;
+  if (!hasTimes) h += `<div class="notice">${esc(PROGRAM.noCityText)} <button class="btn small" data-action="settings">Settings</button></div>`;
   h += `<div class="progress" aria-label="progress"><div class="bar" style="width:${pct}%"></div></div>
     <p class="muted small">${done}/${counted.length} dert</p><ul class="list">`;
   items.forEach(it => {
     const d = itemDone(it, date);
-    const sub = it.type === "prayer" ? `<span class="note">${esc(city ? PROGRAM.prayerNote : PROGRAM.noCityText)}</span>` : "";
+    const sub = it.note ? `<span class="note">${esc(it.note)}</span>` : "";
     h += `<li class="row ${d ? "done" : ""} ${it.type === "info" ? "info" : ""}" data-action="open" data-id="${esc(it.id)}">
       <span class="time">${esc(it.time || "—")}</span>
       <span class="label">${esc(it.label)}${sub}</span>
@@ -235,7 +254,7 @@ function renderDetail() {
       break;
     case "prayer": {
       const p = "prayers." + it.prayer + ".";
-      h += card("", `<p class="big">${esc(it.time || PROGRAM.noCityText)}</p><p class="muted">${esc(PROGRAM.prayerNote)}</p>
+      h += card("", `<p class="big">${esc(it.time ? "Adan " + it.time : "—")}</p><p class="muted">${esc(it.note)}</p>
         <div class="stack">${tog(b(p + "done"), "Salit")}${tog(b(p + "onTime"), "F l-wqt")}${tog(b(p + "jamaa"), "F jama3a")}</div>`);
       break;
     }
@@ -257,8 +276,10 @@ function renderDetail() {
     case "minutes":
       h += card("", field("Ch7al mn d9i9a khdemti? (mbrmja: " + it.planned + " d)", stepper(b("minutes." + it.id), 5)) +
         `<p class="muted">${derived("projTotal", date)}</p>`);
+      h += card("Rapport dyal l-khedma", field("Ach dert?", area(b("work." + it.id + ".done"))) +
+        field("Ach ma dertch, w 3lach?", area(b("work." + it.id + ".not"))));
       break;
-    case "session": return h + renderSession(it, date);
+    case "session": return h + renderSession(it, date) + renderTrack(it, date);
     case "tests": return h + renderTestDay(date);
     case "log":
       h += card("", field("Sa3at dyal telephone (Screen Time / Digital Wellbeing)", inp(b("log.phone"), { type: "number", min: 0, max: 24, step: 0.25 })) +
@@ -273,6 +294,25 @@ function renderDetail() {
       h += card("", `<p>${esc(it.label)}</p>`);
       break;
   }
+  return isTracked(it) ? h + renderTrack(it, date) : h;
+}
+
+/* ================= "Wach dertha f l-we9t?" + it9an + tarkiz ================= */
+function renderTrack(it, date) {
+  const b = p => "d|" + date + "|track." + it.id + "." + p;
+  const x = (Store.peekDay(date).track || {})[it.id] || {};
+  const ten = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => [n, n]);
+  const when = [["ontime", "F l-we9t (" + (it.time || "—") + ")"], ["late", "F we9t akhor"]];
+  if (it.type !== "session") when.push(["no", "Ma dertch"]); // a session already has its own "Ma dertch"
+  let h = card("Wach dertha f l-we9t?", choices(b("when"), when) +
+    (x.when === "late" ? field("Imta bditi?", inp(b("at"), { type: "time" })) : "") +
+    (["quran", "book", "minutes"].includes(it.type) ? `<p class="warn">${derived("needCount", date + "|" + it.id)}</p>` : ""));
+  if (!isFocusItem(it) || x.when === "no") return h;
+  h += card("It9an w tarkiz",
+    `<div class="field"><span>Ch7al kant met9ona? (/10)</span>${choices(b("quality"), ten)}</div>` +
+    `<div class="field"><span>Ch7al kenti mrekkez? (/10)</span>${choices(b("focus"), ten)}</div>` +
+    (isLowFocus(x) ? `<div class="field"><span>3lach ma kentich mrekkez?</span>${choices(b("why"), PROGRAM.tracking.reasons.map(r => [r, r]), "words")}</div>` +
+      field("Chr7 ktar (ikhtiyari)", area(b("reason"))) : ""));
   return h;
 }
 
@@ -419,6 +459,7 @@ function renderSimana() {
   st.flags.forEach(f => {
     h += `<section class="card flag ${f.kind}"><p>${esc(f.text)}</p>${f.kind === "training" ? `<button class="btn small" data-action="settings">Settings</button>` : ""}</section>`;
   });
+  h += renderFocusCard(st.dates);
   const fri = st.end, r = p => "d|" + fri + "|friday.reflection." + p;
   h += card("Reflection dyal l-jem3a (" + shortDate(fri) + ")",
     field("Ach mcha mzyan?", area(r("good"))) + field("Ach ma mchach?", area(r("bad"))) +
@@ -426,6 +467,23 @@ function renderSimana() {
   h += `<button class="btn primary wide" data-action="copyReport">Copy rapport l Claude</button>
     <pre class="report">${derived("report", UI.week)}</pre>`;
   return h;
+}
+
+// Focus of the week, then focus by time of day since the first day
+function focusBars(list) {
+  return list.filter(x => x.n).map(x => `<div class="cat"><div class="catline"><span>${esc(x.label)} <span class="muted small">(${x.n})</span></span><span>${round1(x.avg)}/10</span></div>
+    <div class="progress thin"><div class="bar" style="width:${Math.round(x.avg * 10)}%"></div></div></div>`).join("");
+}
+function renderFocusCard(dates) {
+  const t = trackStats(dates), all = trackStats(Object.keys(Store.data.days).sort());
+  let h = `<p>F l-we9t: <b>${t.onTime}</b> · F we9t akhor: <b>${t.late}</b>${t.lateAvg == null ? "" : ` (far9 ${Math.round(t.lateAvg)} d)`} · Ma dertch: <b>${t.no}</b></p>`;
+  if (t.n) {
+    h += `<p>Tarkiz moyen: <b>${round1(t.focusAvg)}/10</b>${t.qualityAvg == null ? "" : ` · It9an: <b>${round1(t.qualityAvg)}/10</b>`}</p>
+      <h3>7sab l-we9t</h3>${focusBars(t.periods)}<h3>7sab l-mouhimma</h3>${focusBars(t.tasks)}`;
+    if (t.reasons.length) h += `<h3>3lach ma kentich mrekkez</h3><ul>${t.reasons.map(x => `<li>${esc(x.why)} ×${x.n}</li>`).join("")}</ul>`;
+  } else h += `<p class="muted">Mazal ma 3titi 7tta no9ta dyal t-tarkiz had s-simana.</p>`;
+  if (all.n > t.n) h += `<h3>Men n-nhar l-lowl: 7sab l-we9t</h3>${focusBars(all.periods)}`;
+  return card("Tarkiz", h);
 }
 
 /* ================= Screen: Tests ================= */
@@ -458,7 +516,11 @@ function renderSettings() {
   const s = Store.settings;
   const methods = Object.keys(adhan.CalculationMethod);
   let h = `<div class="detailhead"><button class="btn" data-action="back">‹ Rja3</button><div class="date">Settings</div></div>`;
-  h += card("L-mdina", `<p class="muted small">Had l-ma3loumat katb9a ghir f telephone dyalek.</p>` +
+  h += card("Aw9at sala", `<p class="muted small">Katb9a ghir f telephone dyalek. Ila tbeddel l-we9t, beddlo hna: l-iyam li fato ma kaytbeddloch.</p>
+    <div class="ptrow muted small"><span></span><span>Adan</span><span>I9ama</span></div>` +
+    Object.keys(PROGRAM.prayerNames).map(p => `<div class="ptrow"><span>${esc(PROGRAM.prayerNames[p])}</span>
+      ${inp("s|prayers." + p + ".adhan", { type: "time" })}${inp("s|prayers." + p + ".iqama", { type: "time" })}</div>`).join(""));
+  h += card("L-mdina (ikhtiyari)", `<p class="muted small">Ghir ila bghiti l-app t7seb l-adan li ma ktebtich lfo9.</p>` +
     field("Smiya dyal l-mdina", inp("s|city")) +
     field("Latitude", inp("s|lat", { type: "number", step: "any" })) +
     field("Longitude", inp("s|lng", { type: "number", step: "any" })) +
@@ -467,8 +529,9 @@ function renderSettings() {
     `<label class="field"><span>Tari9a dyal l-7ssab</span><select class="inp" data-bind="s|method" data-rerender="1">${methods.map(m => `<option ${m === s.method ? "selected" : ""}>${esc(m)}</option>`).join("")}</select></label>`);
   h += card("Qiyasat l-bidaya", `<button class="btn" data-action="baselines">7ell Qiyasat l-bidaya</button>`);
   const ct = s.classTime;
-  h += card("Wqt l-qraya", choices("s|classTime", [["3chiya", "3chiya"], ["sba7", "Sba7"]]) +
-    `<div class="two">${field("Bdya", inp("s|classTimes." + ct + ".start", { type: "time", rerender: true }))}${field("Sala", inp("s|classTimes." + ct + ".end", { type: "time", rerender: true }))}</div>`);
+  h += card("Wqt l-qraya", choices("s|classTime", [["mazal", "Mazal ma bdat"], ["3chiya", "3chiya"], ["sba7", "Sba7"]]) + (ct === "mazal" ? "" :
+    `<div class="two">${field("Bdya", inp("s|classTimes." + ct + ".start", { type: "time", rerender: true }))}${field("Sala", inp("s|classTimes." + ct + ".end", { type: "time", rerender: true }))}</div>` +
+    field("Nhar li bdat fih l-madrasa (ikhtiyari)", inp("s|classFrom", { type: "date" }))));
   h += card("Iyam bla qraya", `<div class="two"><input class="inp" type="date" id="noClassInput"><button class="btn" data-action="addNoClass">Zid</button></div>` +
     `<ul class="plain">${s.noClassDates.slice().sort().map(d => `<li><span>${esc(longDate(d))}</span><button class="btn small" data-action="delNoClass" data-v="${esc(d)}">7yed</button></li>`).join("") || `<li class="muted">Walo</li>`}</ul>`);
   h += card("S-simana dyal t-tadrib", choices("s|trainingWeek", [["auto", "Auto (S" + calendarTraining(todayStr()) + ")"], [1, "S1"], [2, "S2"], [3, "S3"], [4, "S4"]]));
@@ -545,6 +608,9 @@ document.addEventListener("click", e => {
       const bind = el.dataset.bind;
       setBound(bind, !getBound(bind));
       // Prayer: "f l-wqt" or "jama3a" means it was prayed
+      // A task that is unticked is no longer "done on time / at another time"
+      const cm = bind.match(/^(d\|[^|]+\|)checks\.(\w+)$/);
+      if (cm && !getBound(bind) && ["ontime", "late"].includes(getBound(cm[1] + "track." + cm[2] + ".when"))) setBound(cm[1] + "track." + cm[2] + ".when", "");
       const m = bind.match(/^(d\|[^|]+\|prayers\.\w+)\.(onTime|jamaa)$/);
       if (m && getBound(bind)) setBound(m[1] + ".done", true);
       // Ticking a set chooses the training mode if it is still empty
@@ -556,8 +622,13 @@ document.addEventListener("click", e => {
     case "setv": {
       let v = el.dataset.v;
       if (/^\d+$/.test(v)) v = Number(v);
-      const cur = getBound(el.dataset.bind);
-      setBound(el.dataset.bind, String(cur) === String(v) && !el.dataset.bind.startsWith("s|") ? "" : v); // tap again = clear
+      const bind = el.dataset.bind, cur = getBound(bind);
+      if (bind === "s|classTime" && cur === "mazal" && v !== "mazal") Store.settings.classFrom = todayStr(); // class starts now: past days stay "bla qraya"
+      setBound(bind, String(cur) === String(v) && !bind.startsWith("s|") ? "" : v); // tap again = clear
+      // "When" also ticks (or unticks) the task's checkbox
+      const wm = bind.match(/^d\|([^|]+)\|track\.(\w+)\.when$/);
+      const it = wm && getBound(bind) && buildDay(wm[1]).find(x => x.id === wm[2]);
+      if (it && (it.type === "check" || it.type === "school")) setBound("d|" + wm[1] + "|checks." + it.id, v !== "no");
       render(true);
       break;
     }
