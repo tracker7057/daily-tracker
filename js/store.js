@@ -11,10 +11,6 @@ const Store = {
     return {
       settings: {
         city: "", lat: "", lng: "", tz: "", method: PROGRAM.defaults.method,
-        classTime: PROGRAM.defaults.classTime,
-        classTimes: JSON.parse(JSON.stringify(PROGRAM.defaults.classTimes)),
-        classFrom: "",            // first class day (empty = always had class)
-        noClassDates: [],
         // Fixed prayer times typed by the user: { fajr: { adhan: "HH:MM", iqama: "HH:MM" }, ... }
         prayers: { fajr: {}, dhuhr: {}, asr: {}, maghrib: {}, isha: {} },
         trainingWeek: "auto",     // "auto" or 1..4

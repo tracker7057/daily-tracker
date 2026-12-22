@@ -46,15 +46,6 @@ function trainingWeekFor(date) {
   return s && s !== "auto" ? Number(s) : calendarTraining(date);
 }
 
-function isNoClass(date) {
-  const wd = weekday(date), s = Store.settings;
-  if (wd === 0 || wd === 6 || s.noClassDates.includes(date)) return true;
-  return s.classTime === "mazal" || (!!s.classFrom && date < s.classFrom); // class has not started yet
-}
-function templateKey(date) {
-  if (isNoClass(date)) return "C";
-  return Store.settings.classTime === "sba7" ? "B" : "A";
-}
 function isTestDay(date) { return PROGRAM.monthlyTests.some(t => t.day === date); }
 
 /* ================= Prayer times =================
@@ -116,12 +107,10 @@ function sessionIdFor(date) { return PROGRAM.weekdaySession[weekday(date)] || nu
 
 // Returns the list of items for a date, sorted by time
 function buildDay(date) {
-  const s = Store.settings;
   const wd = weekday(date);
   const isFriday = wd === 5;
   const times = prayerTimes(date);
-  const classStart = (s.classTimes[s.classTime] || PROGRAM.defaults.classTimes[s.classTime] || {}).start;
-  let items = PROGRAM.templates[templateKey(date)].map(x => Object.assign({}, x));
+  let items = PROGRAM.day.map(x => Object.assign({}, x));
 
   // Friday: "Wqt 7orr" becomes "Review dyal s-simana"
   if (isFriday) items = items.map(it => PROGRAM.fridayExtras.replace[it.id] ? Object.assign({ t: it.t }, PROGRAM.fridayExtras.replace[it.id]) : it);
@@ -132,21 +121,18 @@ function buildDay(date) {
       it.time = times ? times[it.prayer] : null;
       const iq = iqamaTime(date, it.prayer);
       it.note = iq ? "I9ama " + iq : (it.time ? PROGRAM.prayerNote : PROGRAM.noCityText);
-    } else if (it.classStart) it.time = classStart;
-    else if (it.walkToClass) it.time = fromMin(toMin(classStart) - PROGRAM.defaults.walkToClassMin);
-    else it.time = it.t;
+    } else it.time = it.t;
     if ((wd === 0 || wd === 6) && it.noteWeekend) it.note = it.noteWeekend;
 
     if (it.type === "session") {
       const sid = sessionIdFor(date);
       if (isTestDay(date)) { it.type = "tests"; it.label = PROGRAM.testDayLabel; }
-      else if (!sid && it.noSession) { const t = it.time; it = Object.assign({}, it.noSession, { time: t }); }
       else if (sid) { it.sessionId = sid; it.label = "Tadrib: " + PROGRAM.sessions[sid].title; }
     }
     return it;
   });
 
-  // Sort keys: prayers without a time keep their place in the template
+  // Sort keys: prayers without a time keep their place in the list
   let last = 0;
   items.forEach((it, i) => { it.order = i; it.sortKey = it.time ? toMin(it.time) : last + 0.01; last = it.sortKey; });
 
@@ -196,7 +182,7 @@ function itemDone(it, date) {
     case "prayer": return !!(day.prayers && day.prayers[it.prayer] && day.prayers[it.prayer].done);
     case "quran": return (num((day.counts || {}).quran) || 0) > 0;
     case "book": return (num((day.counts || {})[it.id]) || 0) > 0;
-    case "check": case "school": return !!(day.checks && day.checks[it.id]);
+    case "check": return !!(day.checks && day.checks[it.id]);
     case "minutes": return (num((day.minutes || {})[it.id]) || 0) > 0;
     case "session": return !!(day.training && day.training.mode);
     case "tests": return testsDoneOn(date);
@@ -212,7 +198,7 @@ function itemDone(it, date) {
      when: "ontime" | "late" | "no",  at: "HH:MM" (real start if "late"),
      quality: 1-10, focus: 1-10, why: reason button, reason: free text,
      plan: planned time, task: short name }  (plan and task are saved by the app) */
-function isTracked(it) { return ["check", "school", "quran", "book", "minutes", "session"].includes(it.type); }
+function isTracked(it) { return ["check", "quran", "book", "minutes", "session"].includes(it.type); }
 function isFocusItem(it) { return !!it.focus || PROGRAM.tracking.focusTypes.includes(it.type); }
 function taskName(it) { return PROGRAM.tracking.names[it.type] || it.short || it.label; }
 function isLowFocus(x) { const f = num(x && x.focus); return f != null && f <= PROGRAM.tracking.lowFocus; }
@@ -355,7 +341,7 @@ function weekStats(start) {
 
   // 6. Project
   st.projectMin = days.reduce((a, day) => a + projectMinutes(day), 0);
-  st.projectTargetMin = dates.reduce((a, d) => a + (isNoClass(d) ? PROGRAM.projectTarget.noClassDay : PROGRAM.projectTarget.classDay), 0);
+  st.projectTargetMin = PROGRAM.projectTarget * dates.length;
 
   // 7. Sleep
   const limit = toMin(PROGRAM.score.sleepBy);

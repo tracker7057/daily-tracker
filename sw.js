@@ -3,7 +3,7 @@
    newest version is downloaded, so a new program.js shows up the next time
    you open the app. */
 
-const CACHE = "tracker-v2";
+const CACHE = "tracker-v3";
 const FILES = [
   "./",
   "index.html",

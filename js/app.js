@@ -156,10 +156,6 @@ function refreshDerived() {
 }
 
 /* ================= Screen: Lyoum ================= */
-function dayTypeText(date) {
-  if (isNoClass(date)) return "Bla qraya";
-  return Store.settings.classTime === "sba7" ? "Qraya f s-sba7" : "Qraya f l-3chiya";
-}
 function weekText(date) {
   const idx = dayIndex(date);
   const w = programWeek(date);
@@ -192,7 +188,7 @@ function itemStatus(it, date) {
     }
     case "quran": { const v = num((day.counts || {}).quran); return v ? v + " sf7a" + focusText(it, date) : ""; }
     case "book": { const v = num((day.counts || {})[it.id]); return v ? v + " sf7a" + focusText(it, date) : ""; }
-    case "check": case "school": return tog(b("checks." + it.id), it.type === "school" ? "7dert" : "", "small");
+    case "check": return tog(b("checks." + it.id), "", "small");
     case "minutes": { const v = num((day.minutes || {})[it.id]); return v ? v + "/" + it.planned + " d" + focusText(it, date) : ""; }
     case "session": { const m = (day.training || {}).mode; return m === "full" ? "Kamla" : m === "mini" ? "Sghira" : m === "none" ? "Ma dertch" : ""; }
     case "tests": return testsDoneOn(date) ? "✓" : "";
@@ -212,7 +208,7 @@ function renderLyoum() {
   let h = `<div class="dayhead">
     <button class="icon-btn" data-action="prevDay" aria-label="Nhar li fat">‹</button>
     <div class="daytitle"><div class="date">${esc(longDate(date))}</div>
-      <div class="sub">${esc(weekText(date))}</div><div class="sub">${esc(dayTypeText(date))}</div></div>
+      <div class="sub">${esc(weekText(date))}</div></div>
     <button class="icon-btn" data-action="nextDay" aria-label="Nhar jay">›</button>
   </div>`;
   if (date !== todayStr()) h += `<button class="btn link" data-action="today">Rja3 l lyoum</button>`;
@@ -267,10 +263,8 @@ function renderDetail() {
         field("Fikra", area(b("note.idea"))) + field("Wach 3ndha dalil?", area(b("note.evidence"))) +
         field("Kifach ghadi nttab9ha", area(b("note.apply"))));
       break;
-    case "check": case "school": {
-      let extra = "";
-      if (it.type === "school") { const ct = Store.settings.classTimes[Store.settings.classTime]; extra = `<p class="muted">${esc(ct.start)} → ${esc(ct.end)}</p>`; }
-      h += card("", extra + tog(b("checks." + it.id), it.type === "school" ? "7dert" : "Dert", "wide"));
+    case "check": {
+      h += card("", tog(b("checks." + it.id), "Dert", "wide"));
       break;
     }
     case "minutes":
@@ -528,12 +522,6 @@ function renderSettings() {
     `<button class="btn small" data-action="useTz">Khod l-fuseau dyal t-telephone</button>` +
     `<label class="field"><span>Tari9a dyal l-7ssab</span><select class="inp" data-bind="s|method" data-rerender="1">${methods.map(m => `<option ${m === s.method ? "selected" : ""}>${esc(m)}</option>`).join("")}</select></label>`);
   h += card("Qiyasat l-bidaya", `<button class="btn" data-action="baselines">7ell Qiyasat l-bidaya</button>`);
-  const ct = s.classTime;
-  h += card("Wqt l-qraya", choices("s|classTime", [["mazal", "Mazal ma bdat"], ["3chiya", "3chiya"], ["sba7", "Sba7"]]) + (ct === "mazal" ? "" :
-    `<div class="two">${field("Bdya", inp("s|classTimes." + ct + ".start", { type: "time", rerender: true }))}${field("Sala", inp("s|classTimes." + ct + ".end", { type: "time", rerender: true }))}</div>` +
-    field("Nhar li bdat fih l-madrasa (ikhtiyari)", inp("s|classFrom", { type: "date" }))));
-  h += card("Iyam bla qraya", `<div class="two"><input class="inp" type="date" id="noClassInput"><button class="btn" data-action="addNoClass">Zid</button></div>` +
-    `<ul class="plain">${s.noClassDates.slice().sort().map(d => `<li><span>${esc(longDate(d))}</span><button class="btn small" data-action="delNoClass" data-v="${esc(d)}">7yed</button></li>`).join("") || `<li class="muted">Walo</li>`}</ul>`);
   h += card("S-simana dyal t-tadrib", choices("s|trainingWeek", [["auto", "Auto (S" + calendarTraining(todayStr()) + ")"], [1, "S1"], [2, "S2"], [3, "S3"], [4, "S4"]]));
   h += card("Backup", `<p class="muted small">Akhir export: ${esc(s.lastExport || "walo")}</p>
     <div class="stack"><button class="btn" data-action="export">Export backup</button>
@@ -623,12 +611,11 @@ document.addEventListener("click", e => {
       let v = el.dataset.v;
       if (/^\d+$/.test(v)) v = Number(v);
       const bind = el.dataset.bind, cur = getBound(bind);
-      if (bind === "s|classTime" && cur === "mazal" && v !== "mazal") Store.settings.classFrom = todayStr(); // class starts now: past days stay "bla qraya"
       setBound(bind, String(cur) === String(v) && !bind.startsWith("s|") ? "" : v); // tap again = clear
       // "When" also ticks (or unticks) the task's checkbox
       const wm = bind.match(/^d\|([^|]+)\|track\.(\w+)\.when$/);
       const it = wm && getBound(bind) && buildDay(wm[1]).find(x => x.id === wm[2]);
-      if (it && (it.type === "check" || it.type === "school")) setBound("d|" + wm[1] + "|checks." + it.id, v !== "no");
+      if (it && it.type === "check") setBound("d|" + wm[1] + "|checks." + it.id, v !== "no");
       render(true);
       break;
     }
@@ -641,16 +628,6 @@ document.addEventListener("click", e => {
     case "useTz":
       Store.settings.tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
       Store.save(); clearPrayerCache(); render(true);
-      break;
-    case "addNoClass": {
-      const v = $("#noClassInput").value;
-      if (v && !Store.settings.noClassDates.includes(v)) { Store.settings.noClassDates.push(v); Store.save(); }
-      render(true);
-      break;
-    }
-    case "delNoClass":
-      Store.settings.noClassDates = Store.settings.noClassDates.filter(d => d !== el.dataset.v);
-      Store.save(); render(true);
       break;
     case "export": Store.exportFile(); toast("Backup tsajjel f Downloads"); render(true); break;
     case "reset":

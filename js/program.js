@@ -1,7 +1,7 @@
 /* =====================================================================
    program.js — L-BRNAMAJ DYAL L-CHHER
    ---------------------------------------------------------------------
-   Had l-fichier fih GA3 l-content dyal l-brnamaj: dates, templates,
+   Had l-fichier fih GA3 l-content dyal l-brnamaj: dates, jadwal,
    sessions, techniques, targets w n-nousous.
    Kol chher: beddel GHIR had l-fichier b l-version jdida.
 
@@ -14,7 +14,7 @@
    ===================================================================== */
 
 const PROGRAM = {
-  version: "2026-12b",
+  version: "2026-12c",
 
   /* ---------- Dates ---------- */
   startDate: "2026-12-19", // Nhar 1 (s-sebt)
@@ -31,34 +31,51 @@ const PROGRAM = {
 
   /* ---------- Settings par défaut ---------- */
   defaults: {
-    classTime: "3chiya", // "3chiya" wla "sba7"
-    classTimes: {
-      "3chiya": { start: "14:00", end: "17:30" },
-      "sba7": { start: "09:00", end: "13:00" }
-    },
-    walkToClassMin: 20, // "Mchi l l-madrasa" = bdya dyal l-qraya − 20 d
     method: "Turkey"    // CalculationMethod dyal adhan
   },
 
-  /* ---------- Targets dyal project (minutes) ---------- */
-  projectTarget: { classDay: 180, noClassDay: 240 },
+  /* ---------- Target dyal project (minutes f n-nhar) ---------- */
+  projectTarget: 240,
 
-  /* ---------- Templates dyal n-nhar ----------
+  /* ---------- Jadwal dyal n-nhar (wa7ed l ga3 l-iyam) ----------
      Kol item:
        t: "HH:MM"  wla  prayer: "fajr" | "dhuhr" | "asr" | "maghrib" | "isha"
-       classStart: true  → l-wqt = bdya dyal l-qraya (men Settings)
-       walkToClass: true → l-wqt = bdya dyal l-qraya − walkToClassMin
        id: smiya wa7da f n-nhar
-       type: wake | prayer | quran | book | check | school | minutes |
+       type: wake | prayer | quran | book | check | minutes |
              session | info | log | fridayTests | review
        planned: minutes mbrmjin (l type "minutes")
        focus: true → l-app katswwel 3la l-it9an w t-tarkiz (/10)
        short: smiya 9sira f r-rapport
        note / noteWeekend: ktba sghira ta7t l-label (noteWeekend = s-sebt w l-7ed)
   */
-  templates: {}, // kaytbna l-te7t
+  day: [
+    { t: "06:15", id: "wake", type: "wake", label: "Fi9 + woudou (OBLIGATOIRE)" },
+    { t: "06:35", id: "quran", type: "quran", label: "Quran (3 sf7at b l-ma3na)" },
+    { prayer: "fajr", id: "fajr", type: "prayer" },
+    { t: "07:50", id: "mchi", type: "check", label: "Mchi 15 d + mobility 5 d" },
+    { t: "08:10", id: "logha", type: "check", focus: true, short: "Logha", label: "Ta3alom logha (1 sa3a)" },
+    { t: "09:15", id: "ftor", type: "check", label: "Ftor", note: "Kayn mn 08:00 l 11:00", noteWeekend: "Kayn mn 09:00 l 13:00" },
+    { t: "10:00", id: "proj1", type: "minutes", planned: 90, label: "Khedma: project (1h30)" },
+    { t: "11:35", id: "tadrib", type: "session", label: "Tadrib" },
+    { t: "12:40", id: "douch", type: "info", label: "Douch" },
+    { prayer: "dhuhr", id: "dhuhr", type: "prayer" },
+    { t: "13:20", id: "qaylola", type: "info", label: "Ra7a, qaylola max 20 d" },
+    { t: "13:50", id: "proj2", type: "minutes", planned: 75, label: "Khedma: project (1h15)" },
+    { prayer: "asr", id: "asr", type: "prayer" },
+    { t: "15:50", id: "proj3", type: "minutes", planned: 75, label: "Khedma: project (1h15)" },
+    { t: "17:05", id: "free2", type: "info", label: "Wqt 7orr / mchi" },
+    { prayer: "maghrib", id: "maghrib", type: "prayer" },
+    { t: "18:00", id: "dinner", type: "check", label: "3cha (m3a s7abek)", note: "Kayn mn 18:00 l 21:00" },
+    { t: "18:30", id: "appel", type: "check", label: "Appel l-3a2ila" },
+    { prayer: "isha", id: "isha", type: "prayer" },
+    { t: "19:30", id: "proj9", type: "minutes", planned: 60, label: "Khedma: project (1h)" },
+    { t: "20:40", id: "ktab", type: "book", label: "Qraya: ktab (30 d)" },
+    { t: "21:10", id: "free", type: "info", label: "Wqt 7orr bla scrolling" },
+    { t: "21:50", id: "log", type: "log", label: "Log dyal n-nhar + wjjed ghda (telephone b3id 3la l-frach)" },
+    { t: "22:00", id: "bed", type: "info", label: "Frach. Dw mtfi 22:15" }
+  ],
 
-  /* Zyadat dyal l-jem3a (f ga3 t-templates) */
+  /* Zyadat dyal l-jem3a */
   fridayExtras: {
     add: [
       // before: 5 d qbel l-item "ftor"
@@ -75,8 +92,8 @@ const PROGRAM = {
   /* ---------- T-tarkiz: ch7al, imta, w 3lach ---------- */
   tracking: {
     // Had l-anwa3 (+ kol item fih focus: true) kaytswwlo 3la l-it9an w t-tarkiz
-    focusTypes: ["quran", "book", "minutes", "session", "school"],
-    names: { quran: "Quran", book: "Ktab", minutes: "Khedma", session: "Tadrib", school: "Madrasa" },
+    focusTypes: ["quran", "book", "minutes", "session"],
+    names: { quran: "Quran", book: "Ktab", minutes: "Khedma", session: "Tadrib" },
     lowFocus: 6, // tarkiz 6/10 wla 9el → l-app katswwel 3la s-sabab
     reasons: ["Telephone", "3ya / n3as", "Tfkir f 7aja okhra", "Sda3", "Jo3", "L-mouhimma s3iba", "Ma kanch plan wade7"],
     periods: [
@@ -315,7 +332,7 @@ const PROGRAM = {
       { key: "quran", label: "Quran", target: 21, unit: "sf7a" },
       { key: "book", label: "Ktab", target: 70, unit: "sf7a" },
       { key: "training", label: "Tadrib", target: 7 },
-      { key: "project", label: "Khedma: project", target: null, unit: "h" }, // target = 3 h × iyam l-qraya + 4 h × iyam bla qraya
+      { key: "project", label: "Khedma: project", target: null, unit: "h" }, // target = projectTarget × 7
       { key: "sleep", label: "N-n3as", target: 7 },
       { key: "phone", label: "Telephone", target: 7 },
       { key: "family", label: "Appel l-3a2ila", target: 7 },
@@ -398,88 +415,3 @@ const PROGRAM = {
     }
   ]
 };
-
-/* ---------- Bina dyal t-templates ---------- */
-(function buildTemplates() {
-  // Bdyat n-nhar: nafs l-7aja f ga3 t-templates
-  const morning = [
-    { t: "06:15", id: "wake", type: "wake", label: "Fi9 + woudou (OBLIGATOIRE)" },
-    { t: "06:35", id: "quran", type: "quran", label: "Quran (3 sf7at b l-ma3na)" },
-    { prayer: "fajr", id: "fajr", type: "prayer" },
-    { t: "07:50", id: "mchi", type: "check", label: "Mchi 15 d + mobility 5 d" }
-  ];
-  const ftor = { id: "ftor", type: "check", label: "Ftor", note: "Kayn mn 08:00 l 11:00", noteWeekend: "Kayn mn 09:00 l 13:00" };
-  const logha = { id: "logha", type: "check", focus: true, short: "Logha", label: "Ta3alom logha (1 sa3a)" };
-
-  // Men logha 7tta l Dhuhr (Template A w C)
-  const lateMorning = [
-    Object.assign({ t: "08:10" }, logha),
-    Object.assign({ t: "09:15" }, ftor),
-    { t: "10:00", id: "proj1", type: "minutes", planned: 90, label: "Khedma: project (1h30)" },
-    { t: "11:35", id: "tadrib", type: "session", label: "Tadrib" },
-    { t: "12:40", id: "douch", type: "info", label: "Douch" },
-    { prayer: "dhuhr", id: "dhuhr", type: "prayer" }
-  ];
-  // Men l-Maghrib 7tta l Isha (ga3 t-templates)
-  const evening = [
-    { prayer: "maghrib", id: "maghrib", type: "prayer" },
-    { t: "18:00", id: "dinner", type: "check", label: "3cha (m3a s7abek)", note: "Kayn mn 18:00 l 21:00" },
-    { t: "18:30", id: "appel", type: "check", label: "Appel l-3a2ila" },
-    { prayer: "isha", id: "isha", type: "prayer" }
-  ];
-  // Akhir n-nhar (ga3 t-templates)
-  const night = [
-    { t: "21:50", id: "log", type: "log", label: "Log dyal n-nhar + wjjed ghda (telephone b3id 3la l-frach)" },
-    { t: "22:00", id: "bed", type: "info", label: "Frach. Dw mtfi 22:15" }
-  ];
-
-  // Template A: l-qraya f l-3chiya
-  PROGRAM.templates.A = [
-    ...morning, ...lateMorning,
-    { t: "13:20", id: "qaylola", type: "info", label: "Ra7a" },
-    { walkToClass: true, id: "walk", type: "info", label: "Mchi l l-madrasa" },
-    { classStart: true, id: "school", type: "school", label: "Qraya f l-madrasa (Asr w Maghrib f l-mescit)" },
-    { prayer: "asr", id: "asr", type: "prayer" },
-    ...evening,
-    { t: "19:30", id: "proj9", type: "minutes", planned: 90, label: "Khedma: project (1h30)" },
-    { t: "21:05", id: "ktab", type: "book", label: "Qraya: ktab (30 d)" },
-    { t: "21:35", id: "free", type: "info", label: "Wqt 7orr bla scrolling" },
-    ...night
-  ];
-
-  // Template B: l-qraya f s-sba7
-  PROGRAM.templates.B = [
-    ...morning,
-    Object.assign({ t: "08:10" }, ftor),
-    { walkToClass: true, id: "walk", type: "info", label: "Mchi l l-madrasa" },
-    { classStart: true, id: "school", type: "school", label: "Qraya f l-madrasa (Dhuhr f l-mescit)" },
-    { prayer: "dhuhr", id: "dhuhr", type: "prayer" },
-    { t: "13:20", id: "qaylola", type: "info", label: "Ra7a, ghda khfif" },
-    { t: "13:45", id: "proj2", type: "minutes", planned: 75, label: "Khedma: project (1h15)" },
-    { prayer: "asr", id: "asr", type: "prayer" },
-    // Ila ma kaynach session had n-nhar → noSession
-    { t: "15:50", id: "tadrib", type: "session", label: "Tadrib", noSession: { id: "proj3", type: "minutes", planned: 60, label: "Khedma: project (1h)" } },
-    { t: "16:55", id: "douch", type: "info", label: "Douch" },
-    ...evening,
-    Object.assign({ t: "19:30" }, logha),
-    { t: "20:35", id: "proj4", type: "minutes", planned: 30, label: "Khedma: project (30 d)" },
-    { t: "21:10", id: "ktab", type: "book", label: "Qraya: ktab (30 d)" },
-    { t: "21:40", id: "free", type: "info", label: "Wqt 7orr bla scrolling" },
-    ...night
-  ];
-
-  // Template C: bla qraya (s-sebt, l-7ed, l-3otal, wla l-madrasa mazal ma bdat)
-  PROGRAM.templates.C = [
-    ...morning, ...lateMorning,
-    { t: "13:20", id: "qaylola", type: "info", label: "Ra7a, qaylola max 20 d" },
-    { t: "13:50", id: "proj2", type: "minutes", planned: 75, label: "Khedma: project (1h15)" },
-    { prayer: "asr", id: "asr", type: "prayer" },
-    { t: "15:50", id: "proj3", type: "minutes", planned: 75, label: "Khedma: project (1h15)" },
-    { t: "17:05", id: "free2", type: "info", label: "Wqt 7orr / mchi" },
-    ...evening,
-    { t: "19:30", id: "proj9", type: "minutes", planned: 60, label: "Khedma: project (1h)" },
-    { t: "20:40", id: "ktab", type: "book", label: "Qraya: ktab (30 d)" },
-    { t: "21:10", id: "free", type: "info", label: "Wqt 7orr bla scrolling" },
-    ...night
-  ];
-})();
