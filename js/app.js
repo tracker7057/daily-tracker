@@ -6,13 +6,15 @@
        s|path       → settings
        m|key        → monthly test results
        b|key        → baselines (in settings)
+       L|path       → language program data (lang.js)
    - Buttons have data-action="..." and are handled in onClick(). */
 
 const UI = {
-  tab: "lyoum",          // lyoum | simana | tests | brnamaj
+  tab: "lyoum",          // lyoum | simana | tests | lang | brnamaj
   date: todayStr(),      // day shown in Lyoum
   week: null,            // Saturday of the week shown in Simana
-  detail: null           // open page: { kind, id } or null
+  detail: null,          // open page: { kind, id } or null
+  hideText: false        // dialogue page: text hidden
 };
 
 /* ================= Small helpers ================= */
@@ -36,6 +38,7 @@ function bindRoot(bind) {
     case "s": return { obj: Store.settings, path: parts[1] };
     case "m": return { obj: Store.data.monthly, path: parts[1] };
     case "b": return { obj: Store.settings.baselines, path: parts[1] };
+    case "L": return { obj: Store.data.lang, path: parts[1] };
   }
 }
 function getPath(obj, path) {
@@ -68,6 +71,7 @@ function setBound(bind, value) {
   if (tm) {
     const it = buildDay(r.date).find(x => x.id === tm[1]);
     if (it) { setPath(r.obj, "track." + it.id + ".plan", it.time); setPath(r.obj, "track." + it.id + ".task", taskName(it)); }
+    if (tm[1] === "lang") setPath(r.obj, "track.lang.task", langName()); // whole language day (no time of day)
   }
   setPath(r.obj, r.path, value);
   snapshotTimes();
@@ -195,6 +199,7 @@ function itemStatus(it, date) {
     case "log": { const m = num((day.log || {}).mood); return m != null ? "Mood " + m : ""; }
     case "fridayTests": { const w = num((day.friday || {}).weight); return w != null ? w + " kg" : ""; }
     case "review": return itemDone(it, date) ? "✓" : "";
+    case "lblock": return langItemStatus(it, date);
   }
   return "";
 }
@@ -218,6 +223,7 @@ function renderLyoum() {
   }
   if (needsReason(date)) h += `<div class="notice danger">Ma fe9tich qbel l-fajr: kteb s-sabab bach n-nhar ysdd. <button class="btn small" data-action="open" data-id="wake">Kteb</button></div>`;
   if (!hasTimes) h += `<div class="notice">${esc(PROGRAM.noCityText)} <button class="btn small" data-action="settings">Settings</button></div>`;
+  h += renderLangToday(date);
   h += `<div class="progress" aria-label="progress"><div class="bar" style="width:${pct}%"></div></div>
     <p class="muted small">${done}/${counted.length} dert</p><ul class="list">`;
   items.forEach(it => {
@@ -270,9 +276,11 @@ function renderDetail() {
     case "minutes":
       h += card("", field("Ch7al mn d9i9a khdemti? (mbrmja: " + it.planned + " d)", stepper(b("minutes." + it.id), 5)) +
         `<p class="muted">${derived("projTotal", date)}</p>`);
-      h += card("Rapport dyal l-khedma", field("Ach dert?", area(b("work." + it.id + ".done"))) +
-        field("Ach ma dertch, w 3lach?", area(b("work." + it.id + ".not"))));
+      h += it.sales
+        ? card("Sales", field("Ach t3llemt (3 stour)", area(b("work." + it.id + ".learned"))) + field("Kifach ghadi nkhddmo f l-project", area(b("work." + it.id + ".apply"))))
+        : card("Rapport dyal l-khedma", field("Ach dert?", area(b("work." + it.id + ".done"))) + field("Ach ma dertch, w 3lach?", area(b("work." + it.id + ".not"))));
       break;
+    case "lblock": return h + renderLangBlock(it, date);
     case "session": return h + renderSession(it, date) + renderTrack(it, date);
     case "tests": return h + renderTestDay(date);
     case "log":
@@ -513,7 +521,9 @@ function renderSettings() {
   h += card("Aw9at sala", `<p class="muted small">Katb9a ghir f telephone dyalek. Ila tbeddel l-we9t, beddlo hna: l-iyam li fato ma kaytbeddloch.</p>
     <div class="ptrow muted small"><span></span><span>Adan</span><span>I9ama</span></div>` +
     Object.keys(PROGRAM.prayerNames).map(p => `<div class="ptrow"><span>${esc(PROGRAM.prayerNames[p])}</span>
-      ${inp("s|prayers." + p + ".adhan", { type: "time" })}${inp("s|prayers." + p + ".iqama", { type: "time" })}</div>`).join(""));
+      ${inp("s|prayers." + p + ".adhan", { type: "time" })}${inp("s|prayers." + p + ".iqama", { type: "time" })}</div>`).join("") +
+    `<div class="ptrow"><span>Jumu'a</span><span class="muted small">Adan = Dhuhr</span>${inp("s|prayers.jumua.iqama", { type: "time" })}</div>`);
+  h += langSettingsCard();
   h += card("L-mdina (ikhtiyari)", `<p class="muted small">Ghir ila bghiti l-app t7seb l-adan li ma ktebtich lfo9.</p>` +
     field("Smiya dyal l-mdina", inp("s|city")) +
     field("Latitude", inp("s|lat", { type: "number", step: "any" })) +
@@ -524,6 +534,7 @@ function renderSettings() {
   h += card("Qiyasat l-bidaya", `<button class="btn" data-action="baselines">7ell Qiyasat l-bidaya</button>`);
   h += card("S-simana dyal t-tadrib", choices("s|trainingWeek", [["auto", "Auto (S" + calendarTraining(todayStr()) + ")"], [1, "S1"], [2, "S2"], [3, "S3"], [4, "S4"]]));
   h += card("Backup", `<p class="muted small">Akhir export: ${esc(s.lastExport || "walo")}</p>
+    <p class="muted small">T-tsjilat dyal s-sout ma kaydkhlouch f l-backup.</p>
     <div class="stack"><button class="btn" data-action="export">Export backup</button>
     <label class="btn filebtn">Import backup<input type="file" accept="application/json,.json" id="importFile" hidden></label></div>`);
   h += card("Reset", `<button class="btn danger" data-action="reset">Reset ga3 d-data</button>`);
@@ -552,14 +563,18 @@ function render(keepScroll) {
   if (UI.detail && UI.detail.kind === "settings") { html = renderSettings(); title = "Settings"; }
   else if (UI.detail && UI.detail.kind === "baselines") { html = renderBaselines(); title = "Qiyasat l-bidaya"; }
   else if (UI.detail && UI.detail.kind === "item") { html = renderDetail(); title = "Lyoum"; }
+  else if (UI.detail && UI.detail.kind === "dialogue") { html = renderDialogue(); title = langName(); }
+  else if (UI.tab === "lang") { html = renderLangTab(); title = langName(); }
   else if (UI.tab === "simana") { html = renderSimana(); title = "Simana"; }
   else if (UI.tab === "tests") { html = renderTests(); title = "Tests"; }
   else if (UI.tab === "brnamaj") { html = renderBrnamaj(); title = "Brnamaj"; }
   else { html = renderLyoum(); title = "Lyoum"; }
   $("#view").innerHTML = html;
   $("#title").textContent = title;
+  $("#tabLang").textContent = langName();
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === UI.tab && !UI.detail));
   window.scrollTo(0, keepScroll ? y : 0);
+  afterRender(); // recordings (lang.js)
 }
 
 // Open a page on top (the phone's back button closes it)
@@ -669,8 +684,8 @@ document.addEventListener("change", e => {
   if (el.dataset && el.dataset.rerender) render(true);
 });
 
-function copyText(text) {
-  const done = () => toast("Rapport tcopia");
+function copyText(text, msg) {
+  const done = () => toast(msg || "Rapport tcopia");
   if (navigator.clipboard && window.isSecureContext) {
     navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text, done));
   } else fallbackCopy(text, done);

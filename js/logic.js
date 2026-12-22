@@ -61,7 +61,11 @@ function snapshotTimes() {
   const t = Store.data.days[todayStr()];
   if (t) t.times = JSON.parse(JSON.stringify(Store.settings.prayers));
 }
-function iqamaTime(date, p) { return (fixedTimes(date)[p] || {}).iqama || null; }
+function iqamaTime(date, p) {
+  const f = fixedTimes(date);
+  if (p === "dhuhr" && weekday(date) === 5 && (f.jumua || {}).iqama) return f.jumua.iqama; // Friday: Jumu'a
+  return (f[p] || {}).iqama || null;
+}
 // Returns { fajr: "HH:MM" or null, dhuhr, asr, maghrib, isha }, or null if all are unknown
 function prayerTimes(date) {
   const fixed = fixedTimes(date), calc = computedTimes(date) || {}, out = {};
@@ -105,38 +109,67 @@ function clearPrayerCache() { for (const k in _ptCache) delete _ptCache[k]; }
 /* ================= The day list ================= */
 function sessionIdFor(date) { return PROGRAM.weekdaySession[weekday(date)] || null; }
 
+// Normal day from the sales start date: the last 45 min of the first project block become sales
+function addSales(items) {
+  const S = PROGRAM.sales, out = [];
+  items.forEach(it => {
+    if (it.id !== S.splitId) { out.push(it); return; }
+    const rest = it.planned - S.min;
+    out.push(Object.assign({}, it, { planned: rest, label: "Khedma: project (" + rest + " d)" }));
+    out.push({ t: fromMin(toMin(it.t) + rest), id: "sales", type: "minutes", sales: true, short: "Sales", planned: S.min, label: S.label + " (" + S.min + " d)" });
+  });
+  return out;
+}
+
 // Returns the list of items for a date, sorted by time
 function buildDay(date) {
   const wd = weekday(date);
   const isFriday = wd === 5;
+  const lang = isLangDay(date);
   const times = prayerTimes(date);
-  let items = PROGRAM.day.map(x => Object.assign({}, x));
+  let items = (lang ? PROGRAM.langDay : PROGRAM.day).map(x => Object.assign({}, x));
+  if (!lang && date >= PROGRAM.sales.from) items = addSales(items);
 
   // Friday: "Wqt 7orr" becomes "Review dyal s-simana"
   if (isFriday) items = items.map(it => PROGRAM.fridayExtras.replace[it.id] ? Object.assign({ t: it.t }, PROGRAM.fridayExtras.replace[it.id]) : it);
 
+  let prevEnd = null; // end (minutes) of the last item that has a duration
   items = items.map(it => {
+    if (it.type === "session") {
+      const sid = sessionIdFor(date);
+      if (isTestDay(date)) { it.type = "tests"; it.label = PROGRAM.testDayLabel; if (it.afterIqama) it.dur = 60; }
+      else if (sid) {
+        it.sessionId = sid; it.label = "Tadrib: " + PROGRAM.sessions[sid].title;
+        if (it.afterIqama) it.dur = PROGRAM.sessions[sid].minutes;
+        if (lang && /^swim/.test(sid)) it.note = PROGRAM.lang.swimNote;
+      }
+    }
     if (it.type === "prayer") {
       it.label = (isFriday && it.prayer === "dhuhr") ? PROGRAM.fridayExtras.dhuhrLabel : PROGRAM.prayerNames[it.prayer];
       it.time = times ? times[it.prayer] : null;
       const iq = iqamaTime(date, it.prayer);
       it.note = iq ? "I9ama " + iq : (it.time ? PROGRAM.prayerNote : PROGRAM.noCityText);
-    } else it.time = it.t;
-    if ((wd === 0 || wd === 6) && it.noteWeekend) it.note = it.noteWeekend;
-
-    if (it.type === "session") {
-      const sid = sessionIdFor(date);
-      if (isTestDay(date)) { it.type = "tests"; it.label = PROGRAM.testDayLabel; }
-      else if (sid) { it.sessionId = sid; it.label = "Tadrib: " + PROGRAM.sessions[sid].title; }
+    } else {
+      // Times that follow the prayers or the item before
+      let t = it.t;
+      if (it.afterIqama) { const iq = iqamaTime(date, it.afterIqama); if (iq) t = fromMin(toMin(iq) + it.plus); }
+      if (it.afterPrev && prevEnd != null) t = fromMin(prevEnd);
+      if (it.notBeforePrev && prevEnd != null && prevEnd > toMin(t)) t = fromMin(prevEnd);
+      it.time = t;
+      if (it.until) { it.planned = Math.max(0, toMin(it.until) - toMin(t)); it.dur = it.planned; it.label = "Khedma: project (" + it.planned + " d)"; }
+      if (it.dur != null) { prevEnd = toMin(t) + it.dur; it.end = fromMin(prevEnd); }
     }
+    if ((wd === 0 || wd === 6) && it.noteWeekend) it.note = it.noteWeekend;
     return it;
   });
+  items = items.filter(it => !(it.until && it.planned === 0)); // a morning block with no time left disappears
+  if (lang) items = items.concat(langBlockItems(date));
 
   // Sort keys: prayers without a time keep their place in the list
   let last = 0;
   items.forEach((it, i) => { it.order = i; it.sortKey = it.time ? toMin(it.time) : last + 0.01; last = it.sortKey; });
 
-  if (isFriday) PROGRAM.fridayExtras.add.forEach(x => {
+  if (isFriday) PROGRAM.fridayExtras.add.concat(lang ? PROGRAM.fridayExtras.langAdd : []).forEach(x => {
     // "before": 5 minutes before another item
     const ref = x.before && items.find(i => i.id === x.before);
     const time = ref ? fromMin(toMin(ref.time) - 5) : x.t;
@@ -189,6 +222,7 @@ function itemDone(it, date) {
     case "log": return num((day.log || {}).mood) != null;
     case "fridayTests": return num((day.friday || {}).weight) != null;
     case "review": { const r = (day.friday || {}).reflection || {}; return !!(r.good || r.bad || r.why || r.change); }
+    case "lblock": return langBlockDone(it, date);
   }
   return null;
 }
@@ -200,7 +234,7 @@ function itemDone(it, date) {
      plan: planned time, task: short name }  (plan and task are saved by the app) */
 function isTracked(it) { return ["check", "quran", "book", "minutes", "session"].includes(it.type); }
 function isFocusItem(it) { return !!it.focus || PROGRAM.tracking.focusTypes.includes(it.type); }
-function taskName(it) { return PROGRAM.tracking.names[it.type] || it.short || it.label; }
+function taskName(it) { return it.short || PROGRAM.tracking.names[it.type] || it.label; }
 function isLowFocus(x) { const f = num(x && x.focus); return f != null && f <= PROGRAM.tracking.lowFocus; }
 function oneLine(s) { return String(s || "").replace(/\s+/g, " ").trim(); }
 
@@ -256,18 +290,21 @@ function trackStats(dates) {
   };
 }
 
-// Project blocks of a list of dates, with what was done and not done
+// Project blocks of a list of dates, with what was done and not done (sales: what was learned)
 function workRows(dates) {
   const rows = [];
   dates.forEach(d => {
     const day = Store.peekDay(d);
     buildDay(d).filter(it => it.type === "minutes").forEach(it => {
       const w = (day.work || {})[it.id] || {}, min = num((day.minutes || {})[it.id]) || 0;
-      if (min || oneLine(w.done) || oneLine(w.not)) rows.push({ date: d, time: it.time, min, done: oneLine(w.done), not: oneLine(w.not) });
+      const a = oneLine(it.sales ? w.learned : w.done), b = oneLine(it.sales ? w.apply : w.not);
+      if (min || a || b) rows.push({ date: d, time: it.time, min, sales: !!it.sales, a, b });
     });
   });
   return rows;
 }
+// Project target of one day (minutes)
+function dayTarget(date) { return isLangDay(date) ? PROGRAM.langProjectTarget : PROGRAM.projectTarget; }
 
 /* ================= Training helpers ================= */
 // "3×6" → { sets: 3, target: "6" } ; "—" → null ; { p, name } → with a new name
@@ -341,7 +378,7 @@ function weekStats(start) {
 
   // 6. Project
   st.projectMin = days.reduce((a, day) => a + projectMinutes(day), 0);
-  st.projectTargetMin = PROGRAM.projectTarget * dates.length;
+  st.projectTargetMin = dates.reduce((a, d) => a + dayTarget(d), 0);
 
   // 7. Sleep
   const limit = toMin(PROGRAM.score.sleepBy);
@@ -395,6 +432,9 @@ function weekStats(start) {
     const pct = target ? Math.min(100, actual[c.key] / target * 100) : 0;
     return Object.assign({}, c, { actual: actual[c.key], target, pct });
   });
+  // 11. Language program, only in a week that has language days
+  st.lang = langWeek(dates);
+  if (st.lang && st.lang.planned) st.cats.push({ key: "lang", label: langName(), unit: "7iwar", actual: st.lang.passed, target: st.lang.planned, pct: Math.min(100, st.lang.passed / st.lang.planned * 100) });
   st.score = st.cats.reduce((a, c) => a + c.pct, 0) / st.cats.length;
   st.status = PROGRAM.score.status.find(x => Math.round(st.score) >= x.min);
 
@@ -437,6 +477,7 @@ function buildReport(start) {
     "8. Telephone ≤ " + PROGRAM.score.phoneMaxHours + " h: " + st.phone + "/7 | moyen: " + show(st.phoneAvg, 1) + " h",
     "9. Appel l-3a2ila: " + st.family + "/7",
     "10. Makla: " + st.food + "/14",
+    ...(st.cats[10] ? ["11. " + st.cats[10].label + ": " + st.cats[10].actual + "/" + st.cats[10].target + " 7iwar"] : []),
     "Mood moyen: " + show(st.moodAvg, 1) + "/10 (min " + show(st.moodMin) + ", max " + show(st.moodMax) + ")",
     "Wazen: " + show(st.weight) + " kg (simana li fatet: " + show(st.prevWeight) + ") | Reaction: " + show(st.reaction) + " ms",
     "Best sets: pompes " + show(st.bestPushups) + ", inverted row " + show(st.bestInvrow) + ", plank " + show(st.bestPlank) + " s",
@@ -445,7 +486,7 @@ function buildReport(start) {
   ];
   st.ideas.forEach(x => lines.push("- " + shortDate(x.date) + ": " + x.idea.replace(/\s+/g, " ")));
   lines.push("Reflection: Mzyan: " + (r.good || "-") + " | Ma mchach: " + (r.bad || "-") + " | 3lach: " + (r.why || "-") + " | Ghadi nbeddel: " + (r.change || "-"));
-  return lines.concat(trackLines(st.dates), workLines(st.dates)).join("\n");
+  return lines.concat(trackLines(st.dates), workLines(st.dates), langReportLines(st)).join("\n");
 }
 
 // Report part: focus
@@ -465,8 +506,10 @@ function trackLines(dates) {
 // Report part: project work
 function workLines(dates) {
   const rows = workRows(dates);
-  return ["", "RAPPORT KHEDMA" + (rows.length ? "" : ": -")].concat(rows.map(r =>
-    "- " + shortDate(r.date) + " " + r.time + " (" + r.min + " d) Dert: " + (r.done || "-") + " | Ma dertch: " + (r.not || "-")));
+  const sales = rows.filter(r => r.sales).reduce((a, r) => a + r.min, 0);
+  return ["", "RAPPORT KHEDMA" + (rows.length ? "" : ": -"), "Sales: " + sales + " d"].concat(rows.map(r => r.sales
+    ? "- " + shortDate(r.date) + " " + r.time + " Sales (" + r.min + " d) T3llemt: " + (r.a || "-") + " | F l-project: " + (r.b || "-")
+    : "- " + shortDate(r.date) + " " + r.time + " (" + r.min + " d) Dert: " + (r.a || "-") + " | Ma dertch: " + (r.b || "-")));
 }
 
 /* ================= Monthly tests ================= */

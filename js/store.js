@@ -12,14 +12,16 @@ const Store = {
       settings: {
         city: "", lat: "", lng: "", tz: "", method: PROGRAM.defaults.method,
         // Fixed prayer times typed by the user: { fajr: { adhan: "HH:MM", iqama: "HH:MM" }, ... }
-        prayers: { fajr: {}, dhuhr: {}, asr: {}, maghrib: {}, isha: {} },
+        prayers: { fajr: {}, dhuhr: {}, asr: {}, maghrib: {}, isha: {}, jumua: {} },
         trainingWeek: "auto",     // "auto" or 1..4
         baselines: {},            // typed or overridden baselines
         firstRunDone: false,
         lastExport: ""
       },
       days: {},      // "YYYY-MM-DD" -> day record
-      monthly: {}    // monthly test results ("Daba")
+      monthly: {},   // monthly test results ("Daba")
+      // Private language program (imported from a file on the phone) and its progress
+      lang: { program: null, start: "", end: "", dlg: {}, khassni: [] }
     };
   },
 
@@ -35,6 +37,7 @@ const Store = {
     this.data.settings = Object.assign(base.settings, this.data.settings || {});
     this.data.days = this.data.days || {};
     this.data.monthly = this.data.monthly || {};
+    this.data.lang = Object.assign(base.lang, this.data.lang || {});
     return this.data;
   },
 

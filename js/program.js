@@ -14,7 +14,7 @@
    ===================================================================== */
 
 const PROGRAM = {
-  version: "2026-12c",
+  version: "2026-12d",
 
   /* ---------- Dates ---------- */
   startDate: "2026-12-19", // Nhar 1 (s-sebt)
@@ -35,7 +35,25 @@ const PROGRAM = {
   },
 
   /* ---------- Target dyal project (minutes f n-nhar) ---------- */
-  projectTarget: 240,
+  projectTarget: 240,       // nhar 3adi (fih sales 45 d)
+  langProjectTarget: 110,   // nhar l-logha: 1h50 (fih sales 40 d)
+
+  /* ---------- Sales (kat7seb f l-khedma) ---------- */
+  sales: {
+    from: "2026-12-23",     // men had n-nhar
+    splitId: "proj1",       // f nhar 3adi: akhir 45 d men had l-bloc
+    min: 45,
+    label: "📈 Ta3allom sales"
+  },
+
+  /* ---------- Brnamaj dyal l-logha ----------
+     L-content (smiya, 7iwarat, tawarikh, nousous) kayji men fichier private
+     li katdkhlo f Settings. Hna kayn ghir jadwal n-nhar. */
+  lang: {
+    defaultName: "Logha",
+    swimNote: "Ila l-piscine msdouda f l-lil, dir mchi 40 d f blastha.",
+    blocksFrom: "10:00", blocksTo: "18:00"
+  },
 
   /* ---------- Jadwal dyal n-nhar (wa7ed l ga3 l-iyam) ----------
      Kol item:
@@ -44,6 +62,12 @@ const PROGRAM = {
        type: wake | prayer | quran | book | check | minutes |
              session | info | log | fridayTests | review
        planned: minutes mbrmjin (l type "minutes")
+       dur: ch7al kayakhod (d)  → l-item li men b3do y9der ybda m3a l-akhir dyalo
+       afterIqama: "fajr" + plus: 20 → l-wqt = i9ama + 20 d (men Settings)
+       afterPrev: true  → kaybda m3a l-akhir dyal l-item li 9bel (li fih dur)
+       notBeforePrev: true → l-wqt "t", wla l-akhir dyal li 9bel ila kan mt2ekhkher
+       until: "09:10"  → kaysala f had l-wqt (l-mudda katsghor ila bda m3ettel)
+       sales: true      → mouhimma dyal sales (kat7seb f l-khedma)
        focus: true → l-app katswwel 3la l-it9an w t-tarkiz (/10)
        short: smiya 9sira f r-rapport
        note / noteWeekend: ktba sghira ta7t l-label (noteWeekend = s-sebt w l-7ed)
@@ -75,6 +99,31 @@ const PROGRAM = {
     { t: "22:00", id: "bed", type: "info", label: "Frach. Dw mtfi 22:15" }
   ],
 
+  // Nhar l-logha (tnin → sebt f l-fatra li f Settings). Blocs dyal 10:00–18:00 kayjiw men l-fichier private.
+  langDay: [
+    { t: "06:00", id: "wake", type: "wake", label: "Fi9 + woudou (OBLIGATOIRE)" },
+    { t: "06:10", id: "projA", type: "minutes", planned: 50, dur: 50, label: "Khedma: project (50 d)" },
+    { t: "07:00", id: "masjid", type: "info", label: "Mchi l l-masjid" },
+    { prayer: "fajr", id: "fajr", type: "prayer" },
+    { t: "07:50", afterIqama: "fajr", plus: 20, id: "quran", type: "quran", dur: 20, label: "Quran (3 sf7at b l-ma3na, 20 d)" },
+    { t: "08:10", afterPrev: true, id: "sales", type: "minutes", sales: true, short: "Sales", planned: 40, dur: 40, label: "📈 Ta3allom sales (40 d)" },
+    { t: "08:50", afterPrev: true, id: "projB", type: "minutes", until: "09:10", label: "Khedma: project" },
+    { t: "09:15", id: "ftor", type: "check", label: "Ftor", note: "Kayn mn 08:00 l 11:00", noteWeekend: "Kayn mn 09:00 l 13:00" },
+    { t: "09:45", id: "mchi", type: "check", label: "Mchi 10 d + wjjed l-7iwarat d lyoum (lsse9 l kalimat w l 7iwar)" },
+    { prayer: "dhuhr", id: "dhuhr", type: "prayer" },
+    { prayer: "asr", id: "asr", type: "prayer" },
+    { prayer: "maghrib", id: "maghrib", type: "prayer" },
+    { t: "18:00", id: "dinner", type: "check", label: "3cha (m3a s7abek)", note: "Kayn mn 18:00 l 21:00" },
+    { t: "18:30", id: "appel", type: "check", label: "Appel l-3a2ila (20 d)" },
+    { prayer: "isha", id: "isha", type: "prayer" },
+    { t: "19:30", afterIqama: "isha", plus: 20, id: "tadrib", type: "session", label: "Tadrib" },
+    { t: "20:30", afterPrev: true, id: "douch", type: "info", dur: 15, label: "Douch" },
+    { t: "20:45", afterPrev: true, id: "ktab", type: "book", dur: 30, label: "Qraya: ktab (30 d)" },
+    { t: "21:15", notBeforePrev: true, id: "log", type: "log", label: "Log dyal n-nhar" },
+    { t: "21:30", id: "free", type: "info", label: "Wjjed ghda, telephone b3id 3la l-frach" },
+    { t: "22:00", id: "bed", type: "info", label: "Frach. Dw mtfi 22:15" }
+  ],
+
   /* Zyadat dyal l-jem3a */
   fridayExtras: {
     add: [
@@ -82,6 +131,8 @@ const PROGRAM = {
       { before: "ftor", id: "fridayTests", type: "fridayTests", label: "Tests dyal l-jem3a: wazen (qbel l-ftor) + reaction" }
     ],
     replace: { free: { id: "review", type: "review", label: "Review dyal s-simana" } },
+    // Nhar l-logha: review f blasst "Wjjed ghda", w "Wjjed ghda" kayji men b3d
+    langAdd: [{ t: "21:45", id: "ghda", type: "info", label: "Wjjed ghda, telephone b3id 3la l-frach" }],
     dhuhrLabel: "Jumu'a"
   },
 
@@ -332,7 +383,7 @@ const PROGRAM = {
       { key: "quran", label: "Quran", target: 21, unit: "sf7a" },
       { key: "book", label: "Ktab", target: 70, unit: "sf7a" },
       { key: "training", label: "Tadrib", target: 7 },
-      { key: "project", label: "Khedma: project", target: null, unit: "h" }, // target = projectTarget × 7
+      { key: "project", label: "Khedma: project", target: null, unit: "h" }, // target = majmou3 dyal target dyal kol nhar
       { key: "sleep", label: "N-n3as", target: 7 },
       { key: "phone", label: "Telephone", target: 7 },
       { key: "family", label: "Appel l-3a2ila", target: 7 },

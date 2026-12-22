@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <!-- Privacy: the page may only load its own files. No request can leave the app. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; media-src 'self' blob:; form-action 'none'; base-uri 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f6f6f4" media="(prefers-color-scheme: light)">
@@ -32,6 +32,7 @@
     <button data-action="tab" data-tab="lyoum">Lyoum</button>
     <button data-action="tab" data-tab="simana">Simana</button>
     <button data-action="tab" data-tab="tests">Tests</button>
+    <button data-action="tab" data-tab="lang" id="tabLang">Logha</button>
     <button data-action="tab" data-tab="brnamaj">Brnamaj</button>
   </nav>
 
@@ -42,6 +43,7 @@
   <script src="js/program.js"></script>
   <script src="js/store.js"></script>
   <script src="js/logic.js"></script>
+  <script src="js/lang.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@
    newest version is downloaded, so a new program.js shows up the next time
    you open the app. */
 
-const CACHE = "tracker-v3";
+const CACHE = "tracker-v4";
 const FILES = [
   "./",
   "index.html",
@@ -12,6 +12,7 @@ const FILES = [
   "js/program.js",
   "js/store.js",
   "js/logic.js",
+  "js/lang.js",
   "js/app.js",
   "manifest.webmanifest",
   "icons/icon-180.png",
