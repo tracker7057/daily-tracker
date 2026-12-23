@@ -492,7 +492,7 @@ function langBar(label, x, n) {
   return `<div class="cat"><div class="catline"><span>${esc(label)}</span><span>${x}/${n}</span></div><div class="progress thin"><div class="bar" style="width:${n ? Math.round(x / n * 100) : 0}%"></div></div></div>`;
 }
 function renderLangTab() {
-  const p = langProg(), importBtn = `<label class="btn primary filebtn">Import program d ${esc(langName())}<input type="file" accept="application/json,.json" data-langfile="1" hidden></label>`;
+  const p = langProg(), importBtn = `<label class="btn primary filebtn">Import program d ${esc(langName())}<input type="file" data-langfile="1" hidden></label>`;
   if (!p) return card(langName(), `<p>Mazal ma dkhelti l-fichier dyal l-brnamaj.</p>` + importBtn);
   const all = p.dialogues.map(d => d.id), done = all.filter(isPassed);
   let h = card("Ta9addom", `<div class="scorebig">${done.length}/${all.length}</div>` +
@@ -520,7 +520,7 @@ function renderLangTab() {
 function langSettingsCard() {
   const p = langProg();
   let h = p ? `<p>Mdkhel: <b>${esc(p.name)}</b> · ${p.dialogues.length} 7iwar · ${p.days.length} nhar</p>` : `<p class="muted">Mazal ma dkhelti l-fichier dyal l-brnamaj.</p>`;
-  h += `<label class="btn filebtn">Import program d ${esc(langName())}<input type="file" accept="application/json,.json" data-langfile="1" hidden></label>`;
+  h += `<label class="btn filebtn">Import program d ${esc(langName())}<input type="file" data-langfile="1" hidden></label>`;
   if (p) h += `<div class="two">${field("Bdya", inp("L|start", { type: "date", rerender: true }))}${field("Sala", inp("L|end", { type: "date", rerender: true }))}</div>`;
   const perm = "Notification" in window ? Notification.permission : "none";
   h += `<h3>Notification f l-adan</h3><p class="muted small">Katkhdem ghir ila kanet l-app m7loula.</p>` +
@@ -563,7 +563,7 @@ document.addEventListener("input", e => {
   document.querySelectorAll(`[data-copy="${m[1]}"]`).forEach(b => { b.disabled = !has; });
   document.querySelectorAll(`[data-copynote="${m[1]}"]`).forEach(n => { n.hidden = has; });
 });
-// Import of the private program file
+// Import of the private program file (the file inputs have no "accept" filter: Android greys out .json files with it; the content is checked here)
 document.addEventListener("change", e => {
   const el = e.target;
   if (!el.dataset || !el.dataset.langfile || !el.files || !el.files[0]) return;

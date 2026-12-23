@@ -536,7 +536,7 @@ function renderSettings() {
   h += card("Backup", `<p class="muted small">Akhir export: ${esc(s.lastExport || "walo")}</p>
     <p class="muted small">T-tsjilat dyal s-sout ma kaydkhlouch f l-backup.</p>
     <div class="stack"><button class="btn" data-action="export">Export backup</button>
-    <label class="btn filebtn">Import backup<input type="file" accept="application/json,.json" id="importFile" hidden></label></div>`);
+    <label class="btn filebtn">Import backup<input type="file" id="importFile" hidden></label></div>`);
   h += card("Reset", `<button class="btn danger" data-action="reset">Reset ga3 d-data</button>`);
   return h;
 }
